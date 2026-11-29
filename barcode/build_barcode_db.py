@@ -9,6 +9,8 @@ Usage:
     python3 build_barcode_db.py --database-url postgres://user:pass@host:5432/db
     python3 build_barcode_db.py --input off.jsonl.gz --database-url ...
     BARCODE_DATABASE_URL=postgres://... python3 build_barcode_db.py --load-only   # existing CSV
+    BARCODE_DATABASE_URL=postgres://... python3 build_barcode_db.py --export-baseline data/baseline.csv.gz
+    python3 build_barcode_db.py --baseline data/baseline.csv.gz  # flag edits since that import
 
 The dump is about 13 GB compressed. Streaming needs no disk space and
 resumes after dropped connections; to rerun often, download it once and
@@ -38,7 +40,9 @@ data_quality_errors_tags; null when OFF has none recorded), nutrition_errors
 manufacturer on the OFF producers platform: owner org-*, or a 'producers'
 data source), nutrition_photo (a nutrition-table photo is selected),
 last_modified (last_modified_t), energy_consistent (stated energy vs
-4p + 4c + 9f + 2 fiber) and trust ('high' / 'medium' / 'low').
+4p + 4c + 9f + 2 fiber) and trust ('high' / 'medium' / 'low'). With --baseline
+(what the last import stored), a product whose calories or macros jumped since
+then is rated low; its values are still stored as they are.
 
 Always writes a gzipped CSV (--csv); with --database-url (or
 BARCODE_DATABASE_URL) it also loads it with psql, in resumable chunks (rerun
@@ -61,6 +65,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -73,6 +78,9 @@ from collections import Counter
 # the script's own directory off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import trust  # noqa: E402
+
+BASELINE_VALUES = ("energy_kcal", "energy_kj", "protein_g", "carbs_g", "fat_g")
+_BASELINE_STRUCT = struct.Struct("5d")
 
 DUMP_URL = "https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz"
 USER_AGENT = "sable-palimpsest/1.0 (https://github.com/Auro-Help/sable-palimpsest)"
@@ -215,7 +223,7 @@ def timestamp(epoch):
         return None
 
 
-def signals(product, values, stats):
+def signals(product, values, stats, previous=None):
     """(quality_errors, nutrition_errors, producer_data, nutrition_photo,
     last_modified, energy_consistent, trust); see trust.py."""
     tags = product.get("data_quality_errors_tags")
@@ -228,16 +236,48 @@ def signals(product, values, stats):
     photo = nutrition_photo(product)
     kcal, kj, protein, carbs, fat, fiber = values[:6]
     consistent = trust.energy_consistent(kcal, kj, protein, carbs, fat, fiber)
-    level = trust.off_trust(values, nutrition_errors, producer, photo, consistent)
+    changed = previous is not None and trust.changed_since_last_import(previous, values[:5])
+    level = trust.off_trust(values, nutrition_errors, producer, photo, consistent, changed)
     stats[f"trust {level}"] += 1
     return (quality_errors, nutrition_errors, producer, photo,
             timestamp(product.get("last_modified_t")), consistent, level)
 
 
-def extract(product, stats):
+def read_baseline(path):
+    """code -> packed (kcal, kj, protein, carbs, fat) from a CSV holding at
+    least those columns: a build's CSV or an --export-baseline file. Packed,
+    with NaN for a missing value, because the dump has about 4.8M products."""
+    csv.field_size_limit(1 << 30)
+    baseline = {}
+    with gzip.open(path, "rt", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            values = [float(row[c]) if row[c] else math.nan for c in BASELINE_VALUES]
+            baseline[row["code"]] = _BASELINE_STRUCT.pack(*values)
+    return baseline
+
+
+def previous_values(baseline, code):
+    packed = baseline.get(code) if baseline else None
+    return _BASELINE_STRUCT.unpack(packed) if packed else None
+
+
+def export_baseline(path, database_url):
+    """What the last import stored, for the next build's --baseline. Read-only."""
+    columns = ", ".join(("code", *BASELINE_VALUES))
+    out = psql(database_url, "\\set ON_ERROR_STOP on\nSET default_transaction_read_only = on;\n"
+               f"\\copy (SELECT {columns} FROM {OFF_TARGET.table} WHERE source = 'off') "
+               "TO STDOUT WITH (FORMAT csv, HEADER)\n", retries=3)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with gzip.open(path, "wt", newline="", encoding="utf-8") as f:
+        f.write(out)
+    print(f"Wrote {path}: {out.count(chr(10)) - 1:,} products")
+
+
+def extract(product, stats, baseline=None):
     code = text(product.get("code"))
     if code is None:
         return None
+    code = code.strip()
     names = {}
     for key, value in product.items():
         m = _NAME_FIELD_RE.match(key)
@@ -245,7 +285,7 @@ def extract(product, stats):
             names[m.group(1)] = text(value)
     nut = nutrition(product, stats)
     return (
-        code.strip(),
+        code,
         text(product.get("product_name")),
         text(product.get("lang")),
         json.dumps(names, ensure_ascii=False) if names else None,
@@ -255,7 +295,7 @@ def extract(product, stats):
         num(product.get("serving_quantity")),
         True if "en:halal" in (product.get("labels_tags") or []) else None,
         ",".join(t for t in (product.get("countries_tags") or []) if isinstance(t, str)) or None,
-        *signals(product, nut[:8], stats),
+        *signals(product, nut[:8], stats, previous_values(baseline, code)),
     )
 
 
@@ -537,7 +577,17 @@ def main():
                     help="free space to keep on the volume (default 1500)")
     ap.add_argument("--load-only", action="store_true",
                     help="skip the dump; load the existing --csv into the database")
+    ap.add_argument("--baseline",
+                    help="gzipped CSV of what the last import stored (--export-baseline, or a copy of "
+                         "that build's --csv); products that jumped since then are rated low")
+    ap.add_argument("--export-baseline", metavar="PATH",
+                    help="write what the database holds now to PATH for --baseline, and stop")
     args = ap.parse_args()
+    if args.export_baseline:
+        if not args.database_url:
+            ap.error("--export-baseline needs --database-url or BARCODE_DATABASE_URL")
+        export_baseline(args.export_baseline, args.database_url)
+        return
     if args.max_lines and args.database_url:
         ap.error("--max-lines is for trial runs; loading one would delete every 'off' row it missed")
     if args.load_only:
@@ -547,6 +597,18 @@ def main():
             ap.error(f"{args.csv} not found; run without --load-only first")
         load(args.csv, args.database_url, args.volume_mb, args.min_free_mb)
         return
+
+    baseline = None
+    if args.baseline:
+        if os.path.abspath(args.baseline) == os.path.abspath(args.csv):
+            # A failed run would leave a partial baseline, and the retry would lose the flags.
+            ap.error("--baseline must not be the --csv output file")
+        baseline = read_baseline(args.baseline)
+        if not baseline:
+            ap.error(f"{args.baseline} holds no products, so nothing could be flagged")
+        print(f"Baseline: {len(baseline):,} products from {args.baseline}")
+    else:
+        print("No --baseline: edits since the last import won't be flagged.")
 
     stats = Counter()
     langs = Counter()
@@ -568,7 +630,7 @@ def main():
             except ValueError:
                 stats["unreadable line"] += 1
                 continue
-            row = extract(product, stats)
+            row = extract(product, stats, baseline)
             if row is None:
                 stats["no barcode"] += 1
                 continue
@@ -576,6 +638,10 @@ def main():
                 stats["duplicate barcode"] += 1
                 continue
             seen.add(row[0])
+            previous = previous_values(baseline, row[0])
+            current = row[COLUMNS.index(BASELINE_VALUES[0]):COLUMNS.index(BASELINE_VALUES[-1]) + 1]
+            if previous and trust.changed_since_last_import(previous, current):
+                stats["changed since last import"] += 1
             w.writerow(["" if v is None else ("t" if v is True else "f" if v is False else v)
                         for v in row])
             stats["written"] += 1

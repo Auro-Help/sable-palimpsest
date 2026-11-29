@@ -36,11 +36,12 @@ and a step that cleared old temporary tables was removed. The rest of the logic 
 | Open Food Facts | [Data page](https://world.openfoodfacts.org/data), or the [JSONL dump](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz) (about 13 GB) | Database: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Contents: [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/) |
 | USDA FoodData Central, Branded Foods | [Download page](https://fdc.nal.usda.gov/download-datasets) | Public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) |
 
-**Versions.** The database was built from the releases available around 2026-10-10. Open Food Facts
-replaces its dump regularly, so a rebuild today uses newer data and gives newer values.
+**Versions.** The database was last rebuilt on 2026-11-29 from the Open Food Facts dump of that day,
+with `--baseline` set to what the previous import stored. Open Food Facts replaces its dump
+regularly, so a rebuild today uses newer data and gives newer values.
 
 The USDA rows aren't copied here. The release from that time is
-[`FoodData_Central_branded_food_json_2026-04-30.zip`](https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-04-30.zip).
+[`FoodData_Central_branded_food_json_2026-10-29.zip`](https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip).
 Pass it with `--input`, or leave `--input` out to download the latest release.
 
 This method uses no Open Food Facts product images. It stores only a yes/no flag saying that a
@@ -55,6 +56,14 @@ cd barcode
 python3 -u build_barcode_db.py --max-lines 200000   # trial, CSV only
 python3 -u build_barcode_db.py                      # every product, CSV only
 python3 -u build_usda_branded.py                    # latest USDA release, CSV only
+```
+
+To mark products whose nutrition changed since the previous import, save what the database holds
+first and build against it:
+
+```bash
+BARCODE_DATABASE_URL=postgres://... python3 -u build_barcode_db.py --export-baseline data/baseline.csv.gz
+python3 -u build_barcode_db.py --baseline data/baseline.csv.gz
 ```
 
 Each script writes a gzipped CSV under `barcode/data/`. To load one into PostgreSQL, apply the SQL in
