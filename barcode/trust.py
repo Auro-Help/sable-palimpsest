@@ -19,11 +19,19 @@ implausible: protein + carbs + fat over 105 g, energy over
     sodium over 39,400 mg (more than pure salt) or between 0 and 1 mg
     (entered 1000x too small), or any value negative.
 
+changed_since_last_import: anyone can edit Open Food Facts, and a believable
+    wrong value passes every other check here, so a jump since the last import
+    is the signal for it. True when stated kcal, protein, carbs or fat moved by
+    more than 20% of the larger value and more than 20 kcal or 2 g. A value
+    missing on either side isn't compared. It lasts one import, because the
+    next one compares against this one, and genuine recipe changes trip it too.
+
 trust ('high' | 'medium' | 'low', None when the row has no nutrition at all):
     Open Food Facts (off_trust):
       low    = nutrition quality errors (OFF's data_quality_errors_tags about
                nutrition / energy / sugars / sodium / salt), or
-               energy_consistent is False, or implausible
+               energy_consistent is False, or implausible, or
+               changed_since_last_import
       high   = otherwise, if the producer supplied the data (OFF producers
                platform) or there's a nutrition-table photo
       medium = otherwise
@@ -44,6 +52,9 @@ MAX_SODIUM_MG = 39400
 MIN_NONZERO_SODIUM_MG = 1
 ENERGY_REL_TOLERANCE = 0.15
 ENERGY_ABS_TOLERANCE_KCAL = 20
+CHANGE_REL_TOLERANCE = 0.20
+CHANGE_ABS_TOLERANCE_KCAL = 20
+CHANGE_ABS_TOLERANCE_G = 2
 
 # Substrings of OFF data-quality error tags that are about nutrition values.
 NUTRITION_ERROR_WORDS = ("nutrition", "energy", "sugars", "sodium", "salt")
@@ -88,6 +99,20 @@ def implausible(kcal, kj, protein, carbs, fat, fiber, sugar, sodium_mg):
     return False
 
 
+def changed_since_last_import(previous, current):
+    """previous, current: (kcal, kj, protein, carbs, fat)."""
+    old_kcal, old_kj, *old_macros = previous
+    new_kcal, new_kj, *new_macros = current
+    pairs = [(stated_kcal(old_kcal, old_kj), stated_kcal(new_kcal, new_kj), CHANGE_ABS_TOLERANCE_KCAL)]
+    pairs += [(old, new, CHANGE_ABS_TOLERANCE_G) for old, new in zip(old_macros, new_macros)]
+    for old, new, floor in pairs:
+        if _ok(old) and _ok(new):
+            allowed = max(CHANGE_REL_TOLERANCE * max(abs(old), abs(new)), floor)
+            if abs(old - new) > allowed:
+                return True
+    return False
+
+
 def has_nutrition(*values):
     return any(_ok(v) for v in values)
 
@@ -97,11 +122,11 @@ def nutrition_error_tags(tags):
     return [t for t in tags if isinstance(t, str) and any(w in t for w in NUTRITION_ERROR_WORDS)]
 
 
-def off_trust(values, nutrition_errors, producer_data, nutrition_photo, consistent):
+def off_trust(values, nutrition_errors, producer_data, nutrition_photo, consistent, changed=False):
     """values: (kcal, kj, protein, carbs, fat, fiber, sugar, sodium_mg)."""
     if not has_nutrition(*values):
         return None
-    if nutrition_errors or consistent is False or implausible(*values):
+    if nutrition_errors or consistent is False or implausible(*values) or changed:
         return "low"
     if producer_data or nutrition_photo:
         return "high"

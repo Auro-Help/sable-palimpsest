@@ -55,12 +55,18 @@ These never change a value or drop a row.
 | `nutrition_photo` | A nutrition-table photo is selected (the image isn't stored) |
 | `last_modified` | `last_modified_t` as a timestamp |
 | `energy_consistent` | Stated energy is within max(15%, 20 kcal) of 4 × protein + 4 × carbs + 9 × fat (+ 2 × fiber when known) |
-| `trust` | `low`: nutrition errors, inconsistent energy or implausible values (see "Implausible values" below). `high`: otherwise, producer data or a nutrition photo. `medium`: otherwise. Null when the product has no nutrition |
+| `trust` | `low`: nutrition errors, inconsistent energy, implausible values (see "Implausible values" below) or a change since the last import (see "Changed since the last import" below). `high`: otherwise, producer data or a nutrition photo. `medium`: otherwise. Null when the product has no nutrition |
 | `source`, `updated_at` | Always `off`, and the time of the load |
 
 **Implausible values** (per 100 g or ml): protein + carbs + fat over 105 g, energy over 950 kcal, sugar
 over 100 g or over carbs + 0.5 g, fiber over 100 g, sodium over 39,400 mg or between 0 and 1 mg, or
 any negative value.
+
+**Changed since the last import** (only when the build is given `--baseline`, a file of what the
+previous import stored): a product is rated `low` when its stated energy (kcal, or kJ / 4.184),
+protein, carbs or fat moved by more than 20% of the larger value and by more than 20 kcal or 2 g. A
+value missing on either side isn't compared. The values themselves are stored as Open Food Facts has
+them. The mark lasts one import, because the next import compares against this one.
 
 ## 2. Additional contents: USDA Branded Foods (`barcode/build_usda_branded.py`)
 
