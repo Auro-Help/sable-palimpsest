@@ -71,7 +71,7 @@ them. The mark lasts one import, because the next import compares against this o
 ## 2. Additional contents: USDA Branded Foods (`barcode/build_usda_branded.py`)
 
 The database keeps a second table from the
-[USDA FoodData Central Branded Foods](https://fdc.nal.usda.gov/download-datasets) release, which is
+[USDA FoodData Central Branded Foods](https://fdc.nal.usda.gov/download-datasets/) release, which is
 public domain (CC0 1.0). The rows aren't copied here; get them from USDA and run the script.
 
 - Every branded food with a `gtinUpc` is kept. Codes of 1 to 14 digits lose leading zeros down to 8
