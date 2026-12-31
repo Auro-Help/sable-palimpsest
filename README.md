@@ -2,7 +2,7 @@
 
 The method for building a barcode food database from
 [Open Food Facts](https://world.openfoodfacts.org) and
-[USDA FoodData Central](https://fdc.nal.usda.gov/download-datasets) Branded Foods.
+[USDA FoodData Central](https://fdc.nal.usda.gov/download-datasets/) Branded Foods.
 
 **Contains information from [Open Food Facts](https://world.openfoodfacts.org), which is made
 available here under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).**
@@ -34,7 +34,7 @@ and a step that cleared old temporary tables was removed. The rest of the logic 
 | Source | Where to get it | Licence |
 |---|---|---|
 | Open Food Facts | [Data page](https://world.openfoodfacts.org/data), or the [JSONL dump](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz) (about 13 GB) | Database: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Contents: [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/) |
-| USDA FoodData Central, Branded Foods | [Download page](https://fdc.nal.usda.gov/download-datasets) | Public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) |
+| USDA FoodData Central, Branded Foods | [Download page](https://fdc.nal.usda.gov/download-datasets/) | Public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) |
 
 **Versions.** The database was last rebuilt on 2026-11-29 from the Open Food Facts dump of that day,
 with `--baseline` set to what the previous import stored. Open Food Facts replaces its dump

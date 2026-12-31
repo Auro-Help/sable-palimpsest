@@ -64,7 +64,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import trust  # noqa: E402
 from build_barcode_db import USER_AGENT, Target, load, num, text
 
-DOWNLOAD_PAGE = "https://fdc.nal.usda.gov/download-datasets"
+# With the slash: without it the site redirects to plain http, which answers 403.
+DOWNLOAD_PAGE = "https://fdc.nal.usda.gov/download-datasets/"
 DATASETS_URL = "https://fdc.nal.usda.gov/fdc-datasets/"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(HERE, "data", "barcode_usda.csv.gz")
